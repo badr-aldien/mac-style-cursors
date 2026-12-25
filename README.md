@@ -50,3 +50,7 @@ pwsh tests/test.ps1
 ```
 
 The cursors are drawn from scratch in the style of macOS. This project is not made by Apple or connected with it.
+
+## License
+
+[MIT](LICENSE)
