@@ -1,0 +1,7 @@
+# Built by src/build.py. The finished program is in the releases.
+MouseCursorSetup.exe
+__pycache__/
+
+# Working pictures and notes
+.screenshots/
+reviews/
