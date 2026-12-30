@@ -1,4 +1,4 @@
-"""Builds the cursor files and cursors.png.
+"""Builds the cursor files, cursors.png and MouseCursorSetup.exe.
 
 Needs Pillow and Microsoft Edge. Usage: py src/build.py
 """
@@ -17,7 +17,9 @@ from PIL import Image
 SRC = Path(__file__).resolve().parent
 ROOT = SRC.parent
 CURSORS = ROOT / "Cursors"
+EXE = ROOT / "MouseCursorSetup.exe"
 
+CSC = r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 
 SIZES = [32, 48, 64, 96, 128]
@@ -62,6 +64,16 @@ p { grid-column: 1/3; margin: 8px 0 }
 span { padding: 4px 0 6px }
 span + span { background: #16181d }
 """
+
+BANNER_CSS = """
+body {
+  margin: 0; height: 100vh; background: #e6eaf1;
+  display: grid; grid-template-columns: repeat(9, 1fr);
+  align-items: center; justify-items: center;
+}
+img { display: block }
+"""
+
 
 def run_edge(script, *options):
     """Run script after draw.js in headless Edge and return its stdout."""
@@ -131,6 +143,19 @@ def screenshot(path, width, height, css, cell):
         raise SystemExit(f"Edge did not save {path.name}")
 
 
+def save_icon(path):
+    """Save the normal arrow, cropped and centred, as an .ico."""
+    arrow = render([("normal", 1024, 0)])["normal", 1024, 0]
+    # Crop to the arrow itself, ignoring the faint end of the shadow.
+    visible = arrow.getchannel("A").point(lambda a: 255 if a > 8 else 0)
+    arrow = arrow.crop(visible.getbbox())
+
+    side = max(arrow.size)
+    icon = Image.new("RGBA", (side, side))
+    icon.paste(arrow, ((side - arrow.width) // 2, (side - arrow.height) // 2))
+    icon.save(path, sizes=[(s, s) for s in (16, 20, 24, 32, 40, 48, 64, 128, 256)])
+
+
 def cursor_image(image):
     """Encode one image as a bottom-up 32-bit DIB followed by its 1-bit AND mask."""
     size = image.width
@@ -194,12 +219,39 @@ def build_cursors():
             (CURSORS / f"{name}.cur").write_bytes(cur)
 
 
+def build_exe():
+    with tempfile.TemporaryDirectory() as tmp:
+        banner = Path(tmp) / "window.png"
+        icon = Path(tmp) / "setup.ico"
+        screenshot(banner, 572, 148, BANNER_CSS, "${img(name, 56)}")
+        save_icon(icon)
+
+        command = [
+            CSC,
+            "/nologo",
+            "/target:winexe",
+            "/optimize",
+            f"/out:{EXE}",
+            f"/win32icon:{icon}",
+            "/r:System.Web.Extensions.dll",
+            f"/resource:{banner},window.png",
+        ]
+        command += [f"/resource:{path},{path.name}" for path in sorted(CURSORS.iterdir())]
+        command.append(str(SRC / "Setup.cs"))
+        result = subprocess.run(command, capture_output=True, text=True)
+        if result.returncode:
+            raise SystemExit(result.stdout)
+
+
 def main():
     build_cursors()
     print(f"{len(CURSOR_INFO)} cursors in {CURSORS}")
 
     cell = "<div><p>${label}</p><span>${img(name, 88)}</span><span>${img(name, 88)}</span></div>"
     screenshot(ROOT / "cursors.png", 1200, 476, PREVIEW_CSS, cell)
+
+    build_exe()
+    print(f"{EXE.name}, {EXE.stat().st_size / 1e6:.1f} MB")
 
 
 if __name__ == "__main__":
